@@ -48,20 +48,23 @@ export function pickHeightPosition(viewer: Viewer, screen: Cartesian2, excluded:
       : picked?.primitive instanceof Cesium3DTileset ? picked.primitive : undefined;
     if (!picked && !scene.globe.show) return undefined;
     const groundLabel = viewer.terrainProvider instanceof EllipsoidTerrainProvider ? "Globo elipsoidal (sem terreno)" : "Terreno";
+    // Vector layers (perimeter, contours, basins...) are clamped to the ground: a hit on them is a
+    // hit on the terrain. Only a 3D Tiles model is a separate surface. Before 2026-12-16 a vector hit
+    // counted as its own surface, so A on terrain and B over the perimeter were refused.
     if (scene.pickPositionSupported) {
       let position: Cartesian3 | undefined;
-      try { position = scene.pickPosition(screen); } catch { /* Fallback only without a picked object. */ }
+      try { position = scene.pickPosition(screen); } catch { /* Fallback only without a model hit. */ }
       if (validPosition(position)) {
         const copy = Cartesian3.clone(position);
         heightOrigins.set(copy, {
-          label: tileset ? "Modelo 3D Tiles · profundidade" : picked ? "Superfície da cena · profundidade" : groundLabel + " · profundidade",
-          surface: tileset ?? picked?.primitive ?? scene.globe,
+          label: tileset ? "Modelo 3D Tiles · profundidade" : groundLabel + " · profundidade",
+          surface: tileset ?? scene.globe,
         });
         return copy;
       }
     }
-    // A rendered object without usable depth must NOT be replaced by terrain underneath.
-    if (picked || !scene.globe.show) return undefined;
+    // A model without usable depth must NOT be replaced by terrain underneath.
+    if (tileset || !scene.globe.show) return undefined;
     const ray = camera.getPickRay(screen);
     const position = ray ? scene.globe.pick(ray, scene) : undefined;
     if (!validPosition(position)) return undefined;

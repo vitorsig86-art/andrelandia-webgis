@@ -3,6 +3,8 @@ import type { Viewer } from "cesium";
 import { createViewer } from "../cesium/createViewer";
 import { captureCamera } from "../cesium/captureCamera";
 
+export const RENDER_RECOVERY_EVENT = "cardeal:render-recovery";
+
 // Terrain is set by useProjectTerrain (survey terrain or Cesium World Terrain).
 export function useCesiumViewer(cameraCapture = false) {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -26,11 +28,29 @@ export function useCesiumViewer(cameraCapture = false) {
     }
     if (import.meta.env.DEV && cameraCapture) window.addEventListener("cardeal:capture-camera", logCamera);
 
-    const unsubscribe = instance.scene.renderError.addEventListener(() => {
-      setError("Ocorreu um erro ao renderizar o mapa. Recarregue para reiniciar.");
+    // Cesium stops its render loop on any frame error. Listeners (measurements) drop what they
+    // were drawing, then the loop restarts. Give up only after repeated errors in a short span.
+    let recentErrors: number[] = [];
+    let restartTimer: ReturnType<typeof setTimeout> | undefined;
+    const unsubscribe = instance.scene.renderError.addEventListener((_scene, cause) => {
+      console.error("Cesium render error", cause);
+      const now = performance.now();
+      recentErrors = [...recentErrors.filter((time) => now - time < 30000), now];
+      window.dispatchEvent(new CustomEvent(RENDER_RECOVERY_EVENT));
+      if (recentErrors.length > 3) {
+        setError("Ocorreu um erro ao renderizar o mapa. Recarregue para reiniciar.");
+        return;
+      }
+      clearTimeout(restartTimer);
+      restartTimer = setTimeout(() => {
+        if (instance.isDestroyed()) return;
+        instance.useDefaultRenderLoop = true;
+        instance.scene.requestRender();
+      }, 50);
     });
     return () => {
       if (import.meta.env.DEV && cameraCapture) window.removeEventListener("cardeal:capture-camera", logCamera);
+      clearTimeout(restartTimer);
       unsubscribe();
       if (!instance.isDestroyed()) instance.destroy();
     };

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Cartesian2, Cartesian3, CustomDataSource, ScreenSpaceEventHandler, ScreenSpaceEventType, type Entity, type Viewer } from "cesium";
 import { drawMeasurement, layoutHeightLabels } from "../cesium/measurementGraphics";
 import { measurementText, pickMeasurementPosition, pickHeightPosition, sameHeightSurface, type MeasurementTool } from "../cesium/measurementUtils";
+import { RENDER_RECOVERY_EVENT } from "./useCesiumViewer";
 
 interface MeasurementState {
   ready: boolean;
@@ -35,9 +36,22 @@ export function useMeasurements(viewer: Viewer | null) {
     let draft: Entity[] = [];
     let completed = 0;
     let heightGraphics: Entity[] = [];
-    const removeLabelLayout = viewer.scene.postRender.addEventListener(() => {
+    // An error in one measurement drops only the measurement in progress; the map keeps running.
+    function recover(cause: unknown) {
+      console.error("Measurement error", cause);
+      if (disposed) return;
+      try { resetDraft(); } catch { /* Keep recovering even if the draft is inconsistent. */ }
+      setState((current) => ({ ...current, pointCount: 0, result: "", message: "Não foi possível concluir esta medição. Ela foi descartada; clique para começar outra." }));
+      render();
+    }
+    function guard<Args extends unknown[]>(fn: (...args: Args) => void) {
+      return (...args: Args) => { try { fn(...args); } catch (cause) { recover(cause); } };
+    }
+    const removeLabelLayout = viewer.scene.postRender.addEventListener(guard(() => {
       if (!disposed && layoutHeightLabels(source, viewer.scene)) render();
-    });
+    }));
+    const onRenderRecovery = () => { if (points.length || draft.length) recover(new Error("Render error during measurement")); };
+    window.addEventListener(RENDER_RECOVERY_EVENT, onRenderRecovery);
     let lastScreen: Cartesian2 | null = null;
     let lastMove = 0;
     const pending = new Map<ReturnType<typeof setTimeout>, { point: Cartesian3; screen: Cartesian2 }>();
@@ -136,19 +150,19 @@ export function useMeasurements(viewer: Viewer | null) {
         suspendedDoubleClick = true;
       }
       setState((current) => ({ ...current, active: tool, pointCount: 0, completed, result: "", message: "" }));
-      handler.setInputAction((event: { position: Cartesian2 }) => {
+      handler.setInputAction(guard((event: { position: Cartesian2 }) => {
         viewer!.canvas.focus({ preventScroll: true });
         const point = pick(event.position);
         if (!point) return;
         const screen = Cartesian2.clone(event.position);
         if (active === "coordinates" || active === "height") { addPoint(point, screen); return; }
         // Delay commit, not picking, so double-click finishes without a duplicate vertex.
-        const timer = setTimeout(() => {
+        const timer = setTimeout(guard(() => {
           pending.delete(timer); addPoint(point, screen);
-        }, 250);
+        }), 250);
         pending.set(timer, { point, screen });
-      }, ScreenSpaceEventType.LEFT_CLICK);
-      handler.setInputAction((event: { position: Cartesian2 }) => {
+      }), ScreenSpaceEventType.LEFT_CLICK);
+      handler.setInputAction(guard((event: { position: Cartesian2 }) => {
         if (active !== "distance" && active !== "area") return;
         const waiting = [...pending.values()]; clearPending();
         const earlier = waiting.filter(({ screen }) => Cartesian2.distance(screen, event.position) > 5);
@@ -158,13 +172,13 @@ export function useMeasurements(viewer: Viewer | null) {
           if (endpoint) addPoint(endpoint, event.position);
         }
         finish();
-      }, ScreenSpaceEventType.LEFT_DOUBLE_CLICK);
-      handler.setInputAction((event: { endPosition: Cartesian2 }) => {
+      }), ScreenSpaceEventType.LEFT_DOUBLE_CLICK);
+      handler.setInputAction(guard((event: { endPosition: Cartesian2 }) => {
         if (!points.length || performance.now() - lastMove < 80) return;
         lastMove = performance.now();
         const point = active === "height" ? pickHeightPosition(viewer!, event.endPosition, source.entities) : pickMeasurementPosition(viewer!, event.endPosition);
         updateDraft(active === "height" && point && !sameHeightSurface(points[0], point) ? undefined : point);
-      }, ScreenSpaceEventType.MOUSE_MOVE);
+      }), ScreenSpaceEventType.MOUSE_MOVE);
       render();
     }
     function clear() {
@@ -178,9 +192,10 @@ export function useMeasurements(viewer: Viewer | null) {
         event.preventDefault(); finish();
       }
     }
-    const api = { select, clear, finish, cancel };
+    const api = { select: guard(select), clear: guard(clear), finish: guard(finish), cancel: guard(cancel) };
     actions.current = api;
-    document.addEventListener("keydown", keydown);
+    const guardedKeydown = guard(keydown);
+    document.addEventListener("keydown", guardedKeydown);
     void viewer.dataSources.add(source).then(() => {
       if (disposed || viewer.isDestroyed()) {
         if (!viewer.isDestroyed()) viewer.dataSources.remove(source, true);
@@ -191,8 +206,8 @@ export function useMeasurements(viewer: Viewer | null) {
       if (!disposed) setState((current) => ({ ...current, message: "Não foi possível iniciar as medições." }));
     });
     return () => {
-      disposed = true; removeLabelLayout(); clearPending(); restoreDoubleClick();
-      document.removeEventListener("keydown", keydown); handler.destroy();
+      disposed = true; removeLabelLayout(); window.removeEventListener(RENDER_RECOVERY_EVENT, onRenderRecovery); clearPending(); restoreDoubleClick();
+      document.removeEventListener("keydown", guardedKeydown); handler.destroy();
       if (actions.current === api) actions.current = null;
       if (originalTabIndex === null) viewer.canvas.removeAttribute("tabindex");
       if (!viewer.isDestroyed()) { viewer.dataSources.remove(source, true); viewer.scene.requestRender(); }

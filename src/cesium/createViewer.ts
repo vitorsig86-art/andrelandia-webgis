@@ -16,6 +16,8 @@ export function createViewer(container: HTMLElement): Viewer {
     infoBox: false,
     selectionIndicator: false,
     scene3DOnly: true,
+    // Render errors are handled in useCesiumViewer: recover first, show a message only if they persist.
+    showRenderLoopErrors: false,
     requestRenderMode: true,
     maximumRenderTimeChange: Infinity,
   });
