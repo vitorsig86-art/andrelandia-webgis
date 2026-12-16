@@ -1,5 +1,6 @@
 import { useEffect, useId, useState } from "react";
-import type { LayerStatus, ProjectConfig, ProjectLayerConfig } from "../projects/types";
+import { isRasterSource, type LayerStatus, type ProjectConfig, type ProjectLayerConfig, type ProjectTerrainConfig, type TerrainSource } from "../projects/types";
+import type { TerrainStatus } from "../hooks/useProjectTerrain";
 import "./LayerPanel.css";
 
 interface Props {
@@ -13,7 +14,11 @@ interface Props {
   // Quick scenes are optional so the panel keeps rendering without them.
   scenes?: { id: string; label: string; description?: string; layerIds: string[] }[];
   onApplyScene?: (scene: { id: string; label: string; description?: string; layerIds: string[] }) => void;
+  // Terrain shown as information only: the project's chosen source and its status.
+  terrain?: { config: ProjectTerrainConfig; source: TerrainSource; status: TerrainStatus; onChange: (source: TerrainSource) => void };
 }
+
+const TERRAIN_STATUS: Record<TerrainStatus, string> = { loading: "carregando…", ready: "ativa", fallback: "fonte indisponível, usando o elipsoide (veja o console)" };
 
 export function getWorkspaceSections(layers: ProjectLayerConfig[]) {
   const group = (layer: ProjectLayerConfig) => layer.group ?? (layer.kind === "basemap" ? "basemap" : layer.source.format === "3d-tiles" ? "model" : layer.source.format === "geojson" ? "vector" : "raster");
@@ -36,7 +41,7 @@ function sameLayerSet(current: Set<string>, expected: string[]) {
   return current.size === expected.length && expected.every((id) => current.has(id));
 }
 
-export function LayerPanel({ project, statuses, visible, rasterOpacities, onOpacityChange, onToggle, onClose, scenes, onApplyScene }: Props) {
+export function LayerPanel({ project, statuses, visible, rasterOpacities, onOpacityChange, onToggle, onClose, scenes, onApplyScene, terrain }: Props) {
   const [modelHint, setModelHint] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   // Sections without an active layer start collapsed. Later layer toggles must
@@ -92,6 +97,12 @@ export function LayerPanel({ project, statuses, visible, rasterOpacities, onOpac
               >{scene.label}</button>
             ))}
           </div>
+        </section>}
+      {terrain &&
+        <section className="workspace-terrain" aria-label="Terreno">
+          <h3 className="workspace-scenes-title">Terreno</h3>
+          <p className="workspace-terrain-info" title={terrain.config.survey.name}>{terrain.config.survey.description}</p>
+          <p className={`workspace-terrain-status${terrain.status === "fallback" ? " is-fallback" : ""}`} role="status">Geometria do relevo: {TERRAIN_STATUS[terrain.status]}</p>
         </section>}
       <div className="workspace-search">
         <label className="workspace-search-label" htmlFor={searchId}>Buscar camada</label>
@@ -152,7 +163,7 @@ export function LayerPanel({ project, statuses, visible, rasterOpacities, onOpac
                       {enabled && isModel && modelHint === layer.id && <p className="model-navigation-hint" role="status">Use o mouse ou gestos de toque para girar, inclinar e aproximar a vista.</p>}
                       {enabled && statuses[layer.id] === "loading" && <p className="layer-status" role="status">Carregando…</p>}
                       {enabled && statuses[layer.id] === "error" && <p className="layer-status" role="status">{layer.optional ? "Arquivo regional pendente ou indisponível." : layer.source.format === "3d-tiles" ? "Modelo indisponível. Verifique o token 3D e o acesso ao asset." : "Camada indisponível. Verifique a fonte e a conexão."} Desative e ative para tentar novamente.</p>}
-                      {(layer.source.format === "tms" || layer.source.format === "xyz" || layer.opacityControl) && enabled && <div className="layer-opacity">
+                      {(isRasterSource(layer.source) || layer.opacityControl) && enabled && <div className="layer-opacity">
                         <div className="layer-opacity-heading">
                           <label htmlFor={`opacity-${layer.id}`}>Opacidade</label>
                           <output htmlFor={`opacity-${layer.id}`}>{opacity}%</output>

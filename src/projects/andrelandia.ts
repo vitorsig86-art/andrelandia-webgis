@@ -1,4 +1,5 @@
 import { andrelandiaSurvey } from "./andrelandiaSurvey";
+import { andrelandiaLegends } from "./andrelandiaLegends";
 import type { GeographicBounds, ModelClippingConfig, ProjectConfig, ProjectLayerConfig, VectorPopupConfig } from "./types";
 
 export const R2_BASE_URL = "https://pub-7b53e999b0434e53846f72151ecc1995.r2.dev";
@@ -53,27 +54,45 @@ function raster(id: keyof typeof RASTER_DIRECTORIES, name: string, bounds: Geogr
     source: { format: "tms", url: `${R2_BASE_URL}/${RASTER_DIRECTORIES[id]}/{z}/{x}/{reverseY}.png`, credit: "Cardeal Map", bounds, minimumLevel, maximumLevel, tileWidth: 256, tileHeight: 256, allowMissingTiles: true },
   };
 }
+// Drone-survey vectors served by Cesium ion (GeoJSON assets from scripts/clean-survey-vectors.py). 0 = not uploaded yet:
+// the layer keeps its R2 file. Satellite and regional vectors stay on R2.
+export const ION_VECTORS: Partial<Record<keyof typeof GEOJSON_FILENAMES, number>> = { propertyArea: 6261050, contours: 6261120, drainage: 6261121, basins: 6261122 };
+
 function vector(id: keyof typeof GEOJSON_FILENAMES, name: string, style: GeoStyle, fields: VectorPopupConfig["fields"], subsection?: string, title = name, hitTarget?: VectorPopupConfig["hitTarget"]): ProjectLayerConfig {
+  const ionAssetId = ION_VECTORS[id];
   return { id, name, description: name, kind: "vector", group: subsection ? "macro" : "vector", subsection,
     defaultVisible: false, lazy: true, opacityControl: true, legendMode: "none",
-    source: { format: "geojson", url: GEOJSON_URLS[id], autoZoom: false, ignoreAltitude: true, uniqueFeatureIds: true, style, popup: { title, fields, ...(hitTarget ? { hitTarget } : {}) } },
+    source: { format: "geojson", url: GEOJSON_URLS[id], ...(ionAssetId ? { ionAssetId } : {}), autoZoom: false, ignoreAltitude: true, uniqueFeatureIds: true, style, popup: { title, fields, ...(hitTarget ? { hitTarget } : {}) } },
   };
 }
 
-// Approved crop vertices: [longitude, latitude] in degrees, without a closing duplicate.
+// Survey rasters served by Cesium ion (GeoTIFF uploaded as Imagery, tiled by ion). 0 = not uploaded yet:
+// the layer keeps its R2 tiles and no UI legend. Relief rasters come from scripts/render-relief-rasters.py.
+// Analysis rasters and drone vectors are cut by the survey frame (moldura); the orthomosaic stays whole.
+export const ION_IMAGERY = { ortho: 6260939, dtm: 6261086, dsm: 6261092, slope: 6261103, aspect: 6261105, ndvi: 6261107 };
+const ION_LEGENDS = { dtm: andrelandiaLegends.mdt, dsm: andrelandiaLegends.mds, slope: andrelandiaLegends.declividade, aspect: andrelandiaLegends.orientacao, ndvi: andrelandiaLegends.ndvi } as const;
+
+function surveyRaster(id: keyof typeof ION_IMAGERY, name: string, bounds: GeographicBounds, minimumLevel: number, maximumLevel: number): ProjectLayerConfig {
+  const base = raster(id, name, bounds, minimumLevel, maximumLevel);
+  const assetId = ION_IMAGERY[id];
+  if (!assetId) return base;
+  const legend = id === "ortho" ? undefined : ION_LEGENDS[id];
+  return { ...base, description: `${name} · Cesium ion`, source: { format: "ion-imagery", assetId },
+    legendMode: legend ? "external" : "none", ...(legend ? { legend } : {}),
+    // Analysis rasters also paint the photogrammetric model; the ortho does not (the model already has texture).
+    drapeOnModels: id !== "ortho" };
+}
+
+// Model crop = the survey frame (moldura.geojson, drawn by Vitor on 2026-12-16), the same polygon that cuts
+// the analysis rasters and the drone vectors. [longitude, latitude] in degrees, without a closing duplicate.
 const modelClipping: ModelClippingConfig = {
   enabled: true,
   inverse: true,
   positions: [
-    [-44.30882123, -21.83363139],
-    [-44.31332853, -21.83902496],
-    [-44.31408431, -21.84060761],
-    [-44.30937673, -21.84455058],
-    [-44.30822418, -21.84491085],
-    [-44.30265144, -21.83834393],
-    [-44.30299067, -21.83741000],
-    [-44.30554564, -21.83542196],
-    [-44.30694291, -21.83394748],
+    [-44.31337106, -21.84030257],
+    [-44.30930611, -21.83531465],
+    [-44.30428942, -21.83863042],
+    [-44.30816175, -21.84389228],
   ],
 };
 
@@ -90,16 +109,28 @@ export const andrelandiaProject: ProjectConfig = {
     roll: 0.00,
   },
   developmentTools: { modelAlignment: false, cameraCapture: false },
+  // DTM from the UAV survey (MDT3.tif, 0.17 m, EPSG:31983, ellipsoidal heights) uploaded to
+  // Cesium ion as Raster Terrain with Cesium World Terrain as base terrain: one global provider.
+  terrain: {
+    defaultSource: "survey",
+    survey: {
+      assetId: 6260832,
+      name: "Terreno do levantamento",
+      description: "MDT do levantamento por drone (0,17 m), sobre o Cesium World Terrain fora da área",
+      tokenEnv: "VITE_CESIUM_TERRAIN_TOKEN",
+    },
+  },
   layers: [
     { id: "basemap", name: "Bing Aerial com rótulos", description: "Bing Maps via Cesium ion", kind: "basemap", group: "basemap", defaultVisible: true, legendMode: "none",
       source: { format: "ion-world-imagery", fallback: { url: "https://tile.openstreetmap.org/{z}/{x}/{y}.png", credit: '<a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© OpenStreetMap contributors</a>', maximumLevel: 19 } } },
     { id: "model", name: "Modelo 3D", description: "Modelo fotogramétrico", kind: "3d-tiles", group: "model", defaultVisible: false, legendMode: "none", source: { format: "3d-tiles", source: "ion", assetId: 5900038, tokenEnv: "VITE_CESIUM_3D_TOKEN", clipping: modelClipping } },
-    raster("ortho", "Ortomosaico", ORTHO_BOUNDS, 12, 21),
-    raster("dtm", "Modelo Digital do Terreno", surveyBounds, 11, 20),
-    raster("dsm", "Modelo Digital da Superfície", surveyBounds, 11, 20),
-    raster("slope", "Declividade", surveyBounds, 11, 20),
-    raster("aspect", "Orientação Solar", surveyBounds, 11, 20),
-    {
+    surveyRaster("ortho", "Ortomosaico", ORTHO_BOUNDS, 12, 21),
+    surveyRaster("dtm", "Modelo Digital do Terreno", surveyBounds, 11, 20),
+    surveyRaster("dsm", "Modelo Digital da Superfície", surveyBounds, 11, 20),
+    surveyRaster("slope", "Declividade", surveyBounds, 11, 20),
+    surveyRaster("aspect", "Orientação das Vertentes", surveyBounds, 11, 20),
+    // Until the new NDVI is on ion (ION_IMAGERY.ndvi = 0) the October R2 tiles keep their image legend.
+    ION_IMAGERY.ndvi ? surveyRaster("ndvi", "NDVI", surveyBounds, 11, 20) : {
       ...raster("ndvi", "NDVI", surveyBounds, 11, 20),
       legendMode: "external",
       legend: {

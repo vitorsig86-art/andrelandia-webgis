@@ -1,5 +1,5 @@
 import type { ImageryProvider, TileProviderError } from "cesium";
-import type { ProjectLayerConfig } from "../projects/types";
+import { isRasterSource, type ProjectLayerConfig } from "../projects/types";
 
 function getHttpStatus(error: unknown): number | undefined {
   const pending = [error];
@@ -29,7 +29,7 @@ export function createImageryTileErrorHandler(
   provider?: ImageryProvider,
 ) {
   let reportedMissingTile = false;
-  const isRaster = layer.source.format === "xyz" || layer.source.format === "tms";
+  const isRaster = isRasterSource(layer.source);
   let hasUsableTile = false;
   let disposed = false;
   let missingTimer: ReturnType<typeof setTimeout> | undefined;

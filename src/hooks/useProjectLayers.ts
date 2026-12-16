@@ -4,7 +4,7 @@ import { applyProjectCamera } from "../cesium/projectCamera";
 import { assertImageryLayerReady, attachLayer, createBasemapFallback, isBasemapFallback, loadLayer, removeLayer, setVectorOpacity, setVectorVisibility, type LoadedLayer } from "../cesium/loadLayer";
 import { createImageryTileErrorHandler } from "../cesium/imageryTileErrors";
 import { createModelTerrainCutout } from "../cesium/modelTerrainCutout";
-import type { LayerStatus, ProjectConfig } from "../projects/types";
+import { isRasterSource, type LayerStatus, type ProjectConfig } from "../projects/types";
 
 export function useProjectLayers(viewer: Viewer | null, project: ProjectConfig, visible: Set<string>) {
   const loaded = useRef(new Map<string, LoadedLayer>());
@@ -14,6 +14,48 @@ export function useProjectLayers(viewer: Viewer | null, project: ProjectConfig, 
   const loadVisibleLayersRef = useRef<(() => void) | null>(null);
   const loadVisibleTilesRef = useRef<(() => void) | null>(null);
   const terrainCutouts = useRef(new Map<string, ReturnType<typeof createModelTerrainCutout>>());
+  // Copies of rasters draped over 3D Tiles: key `${rasterId}|${tilesetId}`.
+  const drapes = useRef(new Map<string, { tileset: Cesium3DTileset; layer: ImageryLayer }>());
+
+  // Keeps one draped copy of each drapeOnModels raster on each loaded model,
+  // mirroring the raster's visibility, opacity and project order.
+  function syncDrapes(): void {
+    if (!viewer || viewer.isDestroyed()) return;
+    const resources = loaded.current;
+    const tilesets = project.layers
+      .map((definition) => ({ id: definition.id, layer: resources.get(definition.id) }))
+      .filter((entry): entry is { id: string; layer: Cesium3DTileset } => entry.layer instanceof Cesium3DTileset && !entry.layer.isDestroyed());
+    const drapeable = project.layers.filter((definition) => definition.drapeOnModels);
+    const wanted = new Set<string>();
+    for (const tileset of tilesets) {
+      let index = 0;
+      for (const definition of drapeable) {
+        const source = resources.get(definition.id);
+        if (!(source instanceof ImageryLayer) || source.isDestroyed()) continue;
+        const key = `${definition.id}|${tileset.id}`;
+        wanted.add(key);
+        let drape = drapes.current.get(key);
+        if (drape && drape.layer.isDestroyed()) { drapes.current.delete(key); drape = undefined; }
+        if (!drape) {
+          const layer = new ImageryLayer(source.imageryProvider, { rectangle: source.rectangle, show: false });
+          tileset.layer.imageryLayers.add(layer, Math.min(index, tileset.layer.imageryLayers.length));
+          drape = { tileset: tileset.layer, layer };
+          drapes.current.set(key, drape);
+        }
+        drape.layer.alpha = source.alpha;
+        drape.layer.show = visibleRef.current.has(definition.id);
+        index++;
+      }
+    }
+    for (const [key, drape] of drapes.current) {
+      if (wanted.has(key)) continue;
+      if (!drape.tileset.isDestroyed() && drape.tileset.imageryLayers.contains(drape.layer)) drape.tileset.imageryLayers.remove(drape.layer, true);
+      else if (!drape.layer.isDestroyed()) drape.layer.destroy();
+      drapes.current.delete(key);
+    }
+  }
+  const syncDrapesRef = useRef(syncDrapes);
+  syncDrapesRef.current = syncDrapes;
   visibleRef.current = visible;
   const [statuses, setStatuses] = useState<Record<string, LayerStatus>>({});
   const [mapWarning, setMapWarning] = useState<string | null>(null);
@@ -68,6 +110,7 @@ export function useProjectLayers(viewer: Viewer | null, project: ProjectConfig, 
               cutout.setVisible(layer.show);
             }
             setStatuses((current) => ({ ...current, [definition.id]: "ready" }));
+            syncDrapesRef.current();
             viewer.scene.requestRender();
           } catch {
             if (cancelled || viewer.isDestroyed()) return;
@@ -116,7 +159,7 @@ export function useProjectLayers(viewer: Viewer | null, project: ProjectConfig, 
               if (layer instanceof GeoJsonDataSource) layer.entities.removeAll();
               return;
             }
-            const isRaster = definition.source.format === "tms" || definition.source.format === "xyz";
+            const isRaster = isRasterSource(definition.source);
             // Keep newly constructed rasters hidden until attachment completes.
             // Publish only attached layers so the toggle effect cannot expose one
             // while the attachment promise is pending.
@@ -165,6 +208,7 @@ export function useProjectLayers(viewer: Viewer | null, project: ProjectConfig, 
             setStatuses((current) => ({ ...current, [definition.id]: isBasemapFallback(layer) ? "fallback" : "ready" }));
             layer.show = visibleRef.current.has(definition.id);
             if (layer instanceof GeoJsonDataSource) setVectorVisibility(layer, layer.show);
+            if (definition.drapeOnModels) syncDrapesRef.current();
             if (layer instanceof GeoJsonDataSource && layer.show
               && definition.source.format === "geojson" && definition.source.autoZoom !== false) {
               await viewer.zoomTo(layer);
@@ -177,7 +221,7 @@ export function useProjectLayers(viewer: Viewer | null, project: ProjectConfig, 
             if (visibleRef.current.has(definition.id)) failedLayers.add(definition.id);
             console.error(`Não foi possível carregar ${definition.name} (${definition.source.format === "geojson" ? definition.source.url : definition.id}).`, cause);
             setStatuses((current) => ({ ...current, [definition.id]: "error" }));
-            if (definition.source.format === "tms" || definition.source.format === "xyz") {
+            if (isRasterSource(definition.source)) {
               setMapWarning(`Não foi possível inicializar ${definition.name}. Verifique a configuração, a URL e os níveis de zoom da fonte.`);
             }
           } finally {
@@ -197,6 +241,11 @@ export function useProjectLayers(viewer: Viewer | null, project: ProjectConfig, 
       unsubscribe.forEach((remove) => remove());
       for (const cutout of terrainCutouts.current.values()) cutout.dispose();
       terrainCutouts.current.clear();
+      for (const drape of drapes.current.values()) {
+        if (!drape.tileset.isDestroyed() && drape.tileset.imageryLayers.contains(drape.layer)) drape.tileset.imageryLayers.remove(drape.layer, true);
+        else if (!drape.layer.isDestroyed()) drape.layer.destroy();
+      }
+      drapes.current.clear();
       for (const layer of resources.values()) removeLayer(viewer, layer);
       resources.clear();
       if (!viewer.isDestroyed()) viewer.scene.requestRender();
@@ -211,6 +260,7 @@ export function useProjectLayers(viewer: Viewer | null, project: ProjectConfig, 
       if (layer instanceof GeoJsonDataSource) setVectorVisibility(layer, layer.show);
       terrainCutouts.current.get(id)?.setVisible(layer.show);
     }
+    syncDrapes();
     loadVisibleTilesRef.current?.();
     loadVisibleLayersRef.current?.();
     viewer.scene.requestRender();
@@ -219,14 +269,17 @@ export function useProjectLayers(viewer: Viewer | null, project: ProjectConfig, 
   function setRasterOpacity(id: string, percent: number): void {
     const definition = project.layers.find((layer) => layer.id === id);
     if (!definition || definition.kind === "basemap"
-      || (definition.source.format !== "tms" && definition.source.format !== "xyz" && !(definition.source.format === "geojson" && definition.opacityControl))
+      || (!isRasterSource(definition.source) && !(definition.source.format === "geojson" && definition.opacityControl))
       || !Number.isFinite(percent)) return;
     const value = Math.min(100, Math.max(0, percent));
     opacityRef.current.set(id, value / 100);
     setRasterOpacities((current) => ({ ...current, [id]: value }));
     const layer = loaded.current.get(id);
     if (!viewer || viewer.isDestroyed()) return;
-    if (layer instanceof ImageryLayer && !layer.isDestroyed()) layer.alpha = value / 100;
+    if (layer instanceof ImageryLayer && !layer.isDestroyed()) {
+      layer.alpha = value / 100;
+      if (definition.drapeOnModels) syncDrapes();
+    }
     else if (layer instanceof GeoJsonDataSource) setVectorOpacity(layer, value / 100);
     else return;
     viewer.scene.requestRender();

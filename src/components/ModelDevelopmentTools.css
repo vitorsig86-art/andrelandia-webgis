@@ -1,3 +1,8 @@
 .model-alignment-dev { position: absolute; z-index: 4; right: 64px; top: calc(var(--header-height) + 70px); width: 230px; padding: 12px; border: 1px solid #d5ddd5; border-radius: 10px; background: #fafbf7f2; }
 .model-alignment-dev input { width: 100%; margin: 8px 0; }
 .model-alignment-dev button { width: 100%; min-height: 40px; }
+.model-alignment-dev hr { margin: 10px 0; border: 0; border-top: 1px solid #d5ddd5; }
+.model-alignment-dev button + button { margin-top: 6px; }
+.model-alignment-hint, .model-alignment-result p { margin: 8px 0 4px; font-size: 11px; line-height: 1.4; color: #3e5a3c; }
+.model-alignment-result ol { margin: 0 0 8px; padding-left: 18px; font-size: 11px; font-variant-numeric: tabular-nums; }
+.model-alignment-result small { color: #6c7c63; }

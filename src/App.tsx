@@ -13,7 +13,8 @@ import { andrelandiaDiagnostic } from "./projects/andrelandiaDiagnostic";
 
 import { useCesiumViewer } from "./hooks/useCesiumViewer";
 import { useProjectLayers } from "./hooks/useProjectLayers";
-import type { ProjectConfig } from "./projects/types";
+import { useProjectTerrain } from "./hooks/useProjectTerrain";
+import type { ProjectConfig, TerrainSource } from "./projects/types";
 
 const ModelDevelopmentTools = import.meta.env.DEV ? lazy(() => import("./components/ModelDevelopmentTools")) : null;
 
@@ -28,6 +29,8 @@ export function App() {
   const [mode, setMode] = useState<MapMode>("explore");
   const [diagnosticStep, setDiagnosticStep] = useState(0);
   const { containerRef, viewer, error } = useCesiumViewer(Boolean(project.developmentTools?.cameraCapture));
+  const terrainSource: TerrainSource = project.terrain?.defaultSource ?? "world";
+  const terrain = useProjectTerrain(viewer, project.terrain, terrainSource);
   const { statuses, mapWarning, rasterOpacities, setRasterOpacity, getModel } = useProjectLayers(viewer, project, visible);
   const legendLayers = project.layers.filter((layer) => layer.legend && (layer.legendMode ?? "external") === "external" && visible.has(layer.id));
 
@@ -35,7 +38,14 @@ export function App() {
     setVisible((current) => {
       const next = new Set(current);
       if (next.has(id)) next.delete(id);
-      else next.add(id);
+      else {
+        next.add(id);
+        // Turning a 3D model on hides the survey rasters that cannot paint it (the orthomosaic):
+        // the model already carries that photo, and the flat copy would show around its edges.
+        if (project.layers.find((layer) => layer.id === id)?.source.format === "3d-tiles") {
+          for (const layer of project.layers) if (layer.group === "raster" && !layer.drapeOnModels) next.delete(layer.id);
+        }
+      }
       return next;
     });
   }
@@ -82,7 +92,8 @@ export function App() {
       />}
       {panelOpen && <button type="button" className="drawer-backdrop" aria-label="Fechar painel de camadas" onClick={() => setPanelOpen(false)} />}
       <aside id="layer-panel" aria-label="Área de trabalho e camadas" className={`layer-panel ${panelOpen ? "is-open" : ""}`}>
-        <LayerPanel project={project} statuses={statuses} visible={visible} rasterOpacities={rasterOpacities} onOpacityChange={setRasterOpacity} onToggle={toggleLayer} onClose={() => setPanelOpen(false)} scenes={andrelandiaScenes} onApplyScene={(scene) => applyScene(scene.layerIds)} />
+        <LayerPanel project={project} statuses={statuses} visible={visible} rasterOpacities={rasterOpacities} onOpacityChange={setRasterOpacity} onToggle={toggleLayer} onClose={() => setPanelOpen(false)} scenes={andrelandiaScenes} onApplyScene={(scene) => applyScene(scene.layerIds)}
+          terrain={project.terrain && { config: project.terrain, source: terrainSource, status: terrain.status, onChange: () => undefined }} />
       </aside>
       <NavigationControls viewer={viewer} project={project} disabled={Boolean(error)} />
       <MapScale viewer={viewer} />
@@ -96,7 +107,7 @@ export function App() {
       {(error || mapWarning) && <div role="alert" className="map-alert">{error || mapWarning}</div>}
       {!viewer && !error && <div role="status" className="map-alert">Iniciando o visualizador 3D…</div>}
       {legendLayers.length > 0 && <div className="raster-legend-stack" role="group" aria-label="Legendas das camadas visíveis" tabIndex={0}>
-        {legendLayers.map((layer) => layer.legend && <Legend key={layer.id} {...layer.legend} compact={layer.id === "ndvi"} visibility={visible.has(layer.id)} />)}
+        {legendLayers.map((layer) => layer.legend && <Legend key={layer.id} {...layer.legend} compact={layer.id === "ndvi" && layer.legend.type === "image"} visibility={visible.has(layer.id)} />)}
       </div>}
     </main>
   );

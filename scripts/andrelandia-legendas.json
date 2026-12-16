@@ -1,0 +1,233 @@
+{
+  "mdt": {
+    "tipo": "gradiente",
+    "titulo": "MDT · altimetria do terreno",
+    "unidade": "m",
+    "min": 1069.0,
+    "max": 1149.0,
+    "dado_min": 1048.01,
+    "dado_max": 1154.27,
+    "paleta": "qtm",
+    "paradas": [
+      {
+        "posicao": 0.0,
+        "cor": "#0001e0"
+      },
+      {
+        "posicao": 0.104,
+        "cor": "#0073e4"
+      },
+      {
+        "posicao": 0.211,
+        "cor": "#00d6bb"
+      },
+      {
+        "posicao": 0.32,
+        "cor": "#00da47"
+      },
+      {
+        "posicao": 0.427,
+        "cor": "#27d200"
+      },
+      {
+        "posicao": 0.536,
+        "cor": "#9bd400"
+      },
+      {
+        "posicao": 0.644,
+        "cor": "#dab700"
+      },
+      {
+        "posicao": 0.751,
+        "cor": "#db7a00"
+      },
+      {
+        "posicao": 0.86,
+        "cor": "#d84000"
+      },
+      {
+        "posicao": 0.967,
+        "cor": "#e00b00"
+      },
+      {
+        "posicao": 1.0,
+        "cor": "#da0000"
+      }
+    ],
+    "metodo": "Cota do MDT (altura elipsoidal, SIRGAS 2000), cor esticada entre os percentis 2 e 98 das cotas (abaixo e acima, as cores das pontas), arredondadas ao metro.",
+    "pixel_m": 0.172
+  },
+  "mds": {
+    "tipo": "gradiente",
+    "titulo": "MDS · altimetria da superfície",
+    "unidade": "m",
+    "min": 1072.0,
+    "max": 1149.0,
+    "dado_min": 1047.89,
+    "dado_max": 1154.57,
+    "paleta": "qtm",
+    "paradas": [
+      {
+        "posicao": 0.0,
+        "cor": "#0001e0"
+      },
+      {
+        "posicao": 0.104,
+        "cor": "#0073e4"
+      },
+      {
+        "posicao": 0.211,
+        "cor": "#00d6bb"
+      },
+      {
+        "posicao": 0.32,
+        "cor": "#00da47"
+      },
+      {
+        "posicao": 0.427,
+        "cor": "#27d200"
+      },
+      {
+        "posicao": 0.536,
+        "cor": "#9bd400"
+      },
+      {
+        "posicao": 0.644,
+        "cor": "#dab700"
+      },
+      {
+        "posicao": 0.751,
+        "cor": "#db7a00"
+      },
+      {
+        "posicao": 0.86,
+        "cor": "#d84000"
+      },
+      {
+        "posicao": 0.967,
+        "cor": "#e00b00"
+      },
+      {
+        "posicao": 1.0,
+        "cor": "#da0000"
+      }
+    ],
+    "metodo": "Cota do MDS (altura elipsoidal, SIRGAS 2000), cor esticada entre os percentis 2 e 98 das cotas (abaixo e acima, as cores das pontas), arredondadas ao metro.",
+    "pixel_m": 0.172
+  },
+  "declividade": {
+    "tipo": "classes",
+    "titulo": "Declividade",
+    "unidade": "%",
+    "classes": [
+      {
+        "nome": "Plano",
+        "faixa": "0–3%",
+        "cor": "#1a7a3c",
+        "ha": 0.47,
+        "pct": 0.6
+      },
+      {
+        "nome": "Suave ondulado",
+        "faixa": "3–8%",
+        "cor": "#5cb85c",
+        "ha": 6.12,
+        "pct": 8.0
+      },
+      {
+        "nome": "Ondulado",
+        "faixa": "8–20%",
+        "cor": "#d6e03c",
+        "ha": 33.62,
+        "pct": 44.2
+      },
+      {
+        "nome": "Forte ondulado",
+        "faixa": "20–45%",
+        "cor": "#f7a823",
+        "ha": 32.96,
+        "pct": 43.3
+      },
+      {
+        "nome": "Montanhoso",
+        "faixa": "45–75%",
+        "cor": "#e0452b",
+        "ha": 2.67,
+        "pct": 3.5
+      },
+      {
+        "nome": "Escarpado",
+        "faixa": "acima de 75%",
+        "cor": "#8b1a1a",
+        "ha": 0.25,
+        "pct": 0.3
+      }
+    ],
+    "metodo": "Declividade em % (Horn, 3 × 3) sobre o MDT reamostrado para 1 m pela média; classes de relevo da Embrapa.",
+    "pixel_m": 1.0
+  },
+  "orientacao": {
+    "tipo": "classes",
+    "titulo": "Orientação das vertentes",
+    "unidade": "",
+    "classes": [
+      {
+        "nome": "Face N",
+        "cor": "#d7301f",
+        "ha": 10.44,
+        "pct": 13.7
+      },
+      {
+        "nome": "Face NE",
+        "cor": "#f28e2b",
+        "ha": 11.48,
+        "pct": 15.1
+      },
+      {
+        "nome": "Face L",
+        "cor": "#edc948",
+        "ha": 16.39,
+        "pct": 21.5
+      },
+      {
+        "nome": "Face SE",
+        "cor": "#8cc63f",
+        "ha": 4.35,
+        "pct": 5.7
+      },
+      {
+        "nome": "Face S",
+        "cor": "#2ca58d",
+        "ha": 3.97,
+        "pct": 5.2
+      },
+      {
+        "nome": "Face SO",
+        "cor": "#3a8fd6",
+        "ha": 2.63,
+        "pct": 3.5
+      },
+      {
+        "nome": "Face O",
+        "cor": "#5b5bd6",
+        "ha": 16.61,
+        "pct": 21.8
+      },
+      {
+        "nome": "Face NO",
+        "cor": "#b45ac9",
+        "ha": 9.73,
+        "pct": 12.8
+      },
+      {
+        "nome": "Plano*",
+        "cor": "#bdbdbd",
+        "ha": 0.47,
+        "pct": 0.6
+      }
+    ],
+    "nota": "*Plano: declividade abaixo de 3%, onde a direção não tem sentido.",
+    "metodo": "Orientação (Horn) sobre o MDT de 1 m, agrupada em 8 faces de 45°, sentido em que a água desce.",
+    "pixel_m": 1.0
+  }
+}

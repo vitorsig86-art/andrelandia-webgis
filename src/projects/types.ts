@@ -21,6 +21,8 @@ export type GeographicBounds = [west: number, south: number, east: number, north
 export type LayerSource =
   | { format: "3d-tiles"; source?: "url"; url: string; clipping?: ModelClippingConfig; heightOffsetMeters?: number; terrainCutout?: boolean }
   | { format: "3d-tiles"; source: "ion"; assetId: number; tokenEnv?: string; clipping?: ModelClippingConfig; heightOffsetMeters?: number; terrainCutout?: boolean }
+  // Imagery tiled by Cesium ion from an uploaded GeoTIFF (orthomosaic, thematic rasters).
+  | { format: "ion-imagery"; assetId: number; tokenEnv?: string }
   | {
     format: "ion-world-imagery";
     fallback: { url: string; credit: string; maximumLevel: number };
@@ -41,6 +43,8 @@ export type LayerSource =
   | {
     format: "geojson";
     url: string;
+    /** Cesium ion GeoJSON asset; when set it replaces url (url stays as the label for logs). */
+    ionAssetId?: number;
     autoZoom?: boolean;
     popup?: VectorPopupConfig;
     ignoreAltitude?: boolean;
@@ -70,6 +74,8 @@ export interface ProjectLayerConfig {
   source: LayerSource;
   defaultVisible: boolean;
   opacityControl?: boolean;
+  /** Also drape this raster over every loaded 3D Tiles model (tileset.imageryLayers). */
+  drapeOnModels?: boolean;
   group?: "basemap" | "model" | "raster" | "vector" | "macro";
   subsection?: string;
   lazy?: boolean;
@@ -132,11 +138,40 @@ export interface ProjectConfig {
   layers: ProjectLayerConfig[];
   survey?: SurveyInfo;
   developmentTools?: { modelAlignment?: boolean; cameraCapture?: boolean };
+  terrain?: ProjectTerrainConfig;
+}
+
+export type TerrainSource = "survey" | "world";
+
+// Survey terrain: the UAV DTM tiled by Cesium ion into quantized-mesh, merged with
+// Cesium World Terrain outside the survey. Heights are meters above the WGS84 ellipsoid.
+export interface ProjectTerrainConfig {
+  defaultSource: TerrainSource;
+  survey: {
+    assetId: number;
+    name: string;
+    description: string;
+    // Optional VITE_* env name of a token restricted to this asset; otherwise the viewer token.
+    tokenEnv?: string;
+  };
 }
 
 export type LayerStatus = "idle" | "loading" | "ready" | "fallback" | "error";
 
-export type LegendConfig = GradientLegendConfig | ImageLegendConfig;
+export type LegendConfig = GradientLegendConfig | ImageLegendConfig | ClassesLegendConfig;
+
+// Raster formats whose ImageryLayer starts hidden and accepts opacity.
+export function isRasterSource(source: LayerSource): boolean {
+  return source.format === "tms" || source.format === "xyz" || source.format === "ion-imagery";
+}
+
+// Discrete classes drawn as UI swatches (slope classes, aspect faces), with optional area per class.
+export interface ClassesLegendConfig {
+  type: "classes";
+  title: string;
+  items: { label: string; detail?: string; color: string; value?: string }[];
+  note?: string;
+}
 
 export interface ImageLegendConfig {
   type: "image";
@@ -152,6 +187,11 @@ export interface GradientLegendConfig {
   max: number;
   tickValues: number[];
   decimalPlaces?: number;
+  unit?: string;
+  // The colour ramp is stretched between min and max: values outside take the end colours.
+  clampedBelow?: boolean;
+  clampedAbove?: boolean;
+  note?: string;
   // Percentage positions run from the minimum (bottom) to maximum (top).
   gradientStops: { position: number; color: string }[];
 }

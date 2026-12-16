@@ -1,4 +1,4 @@
-import { createWorldImageryAsync, IonWorldImageryStyle, Cartesian3, Cesium3DTileset, Color, ColorMaterialProperty, ConstantProperty, GeoJsonDataSource, ImageryLayer, JulianDate, Math as CesiumMath, PolylineGraphics, Rectangle, UrlTemplateImageryProvider, Viewer, WebMercatorTilingScheme, type Entity, type PolygonHierarchy, type TerrainProvider } from "cesium";
+import { createWorldImageryAsync, IonImageryProvider, IonWorldImageryStyle, Cartesian3, Cesium3DTileset, Color, ColorMaterialProperty, ConstantProperty, GeoJsonDataSource, ImageryLayer, JulianDate, Math as CesiumMath, PolylineGraphics, Rectangle, UrlTemplateImageryProvider, Viewer, WebMercatorTilingScheme, type Entity, type PolygonHierarchy, type TerrainProvider } from "cesium";
 import type { ProjectLayerConfig } from "../projects/types";
 import { registerVectorPopup } from "./vectorPopup";
 import { IonResource } from "cesium";
@@ -114,6 +114,16 @@ export async function loadLayer(layer: ProjectLayerConfig): Promise<LoadedLayer>
         throw error;
       }
     }
+    case "ion-imagery": {
+      const { assetId, tokenEnv } = layer.source;
+      if (!Number.isInteger(assetId) || assetId <= 0) throw new Error("Configure a valid positive ion assetId.");
+      // Without a dedicated token the viewer token (Ion.defaultAccessToken) is used.
+      const accessToken = tokenEnv ? import.meta.env[tokenEnv]?.trim() : undefined;
+      const provider = await IonImageryProvider.fromAssetId(assetId, accessToken ? { accessToken } : {});
+      const imageryLayer = new ImageryLayer(provider, { rectangle: provider.rectangle, show: false });
+      assertImageryLayerReady(imageryLayer);
+      return imageryLayer;
+    }
     case "ion-world-imagery": {
       try {
         // Uses Ion.defaultAccessToken, set from VITE_CESIUM_ION_TOKEN by createViewer.
@@ -176,9 +186,13 @@ export async function loadLayer(layer: ProjectLayerConfig): Promise<LoadedLayer>
       const strokeWidth = style?.strokeWidth ?? 3;
       const fill = style?.fill ? Color.fromCssColorString(style.fill) : stroke.withAlpha(0.18);
       const clampToGround = style?.clampToGround ?? true;
+      const { ionAssetId } = layer.source;
+      if (ionAssetId !== undefined && (!Number.isInteger(ionAssetId) || ionAssetId <= 0)) throw new Error("Configure a valid positive ion GeoJSON assetId.");
+      // ion GeoJSON assets use the viewer token (Ion.defaultAccessToken).
+      const resource = ionAssetId ? await IonResource.fromAssetId(ionAssetId) : new Resource({ url: layer.source.url });
       const input = layer.source.ignoreAltitude || layer.source.uniqueFeatureIds
-        ? prepareGeoJson(await Resource.fetchJson({ url: layer.source.url }), layer.id, layer.source.ignoreAltitude, layer.source.uniqueFeatureIds)
-        : layer.source.url;
+        ? prepareGeoJson(await resource.fetchJson(), layer.id, layer.source.ignoreAltitude, layer.source.uniqueFeatureIds)
+        : resource;
       const dataSource = await GeoJsonDataSource.load(input, {
         clampToGround,
         stroke,

@@ -95,26 +95,51 @@ export function Legend(props: LegendProps) {
     );
   }
 
-  const { title, min, max, tickValues, gradientStops, decimalPlaces, formatValue = (value) => decimalPlaces === undefined ? String(value) : value.toFixed(decimalPlaces) } = props;
+  // Classes: one swatch per class, built from the layer metadata (no raster legend).
+  if (props.type === "classes") {
+    return (
+      <LegendFrame title={props.title} compact={props.compact}>
+        <h2 className="raster-legend-title">{props.title}</h2>
+        <ul className="raster-legend-classes">
+          {props.items.map((item) => (
+            <li key={item.label}>
+              <span className="raster-legend-swatch" aria-hidden="true" style={{ background: item.color }} />
+              <span className="raster-legend-class-label">{item.label}{item.detail && <small> {item.detail}</small>}</span>
+              {item.value && <span className="raster-legend-class-value">{item.value}</span>}
+            </li>
+          ))}
+        </ul>
+        {props.note && <p className="raster-legend-note">{props.note}</p>}
+      </LegendFrame>
+    );
+  }
+
+  const { title, min, max, tickValues, gradientStops, decimalPlaces, unit, clampedBelow, clampedAbove, note } = props;
+  const formatValue = props.formatValue ?? ((value: number) => decimalPlaces === undefined ? String(value) : value.toFixed(decimalPlaces));
   if (max <= min) return null;
 
   const gradient = [...gradientStops]
     .sort((a, b) => a.position - b.position)
     .map((stop) => `${stop.color} ${stop.position}%`)
     .join(", ");
+  const label = (value: number) => {
+    const prefix = value === min && clampedBelow ? "≤ " : value === max && clampedAbove ? "≥ " : "";
+    return `${prefix}${formatValue(value)}${unit ? ` ${unit}` : ""}`;
+  };
 
   return (
-    <LegendFrame title={title}>
+    <LegendFrame title={title} compact={props.compact}>
       <h2 className="raster-legend-title">{title}</h2>
       <div className="raster-legend-scale">
         <div className="raster-legend-gradient" aria-hidden="true" style={{ background: `linear-gradient(to top, ${gradient})` }} />
         {tickValues.filter((value) => value >= min && value <= max).map((value) => (
           <div key={value} className="raster-legend-tick" style={{ top: `${(max - value) / (max - min) * 100}%` }}>
             <span className="raster-legend-mark" aria-hidden="true" />
-            <span>{formatValue(value)}</span>
+            <span>{label(value)}</span>
           </div>
         ))}
       </div>
+      {note && <p className="raster-legend-note">{note}</p>}
     </LegendFrame>
   );
 }
